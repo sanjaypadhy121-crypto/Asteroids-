@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Retro Asteroids</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            background-color: #08080a;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 450px;
+            height: 100%;
+            max-height: 850px;
+            background: #000;
+            display: flex;
+            flex-direction: column;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            flex-grow: 1;
+            background: #000;
+            border-bottom: 2px dashed #222;
+        }
+        /* Mobile Controls Overlay */
+        #controls {
+            display: flex;
+            width: 100%;
+            height: 140px;
+            background: #111;
+            padding: 15px;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .control-group {
+            display: flex;
+            gap: 12px;
+        }
+        .ctrl-btn {
+            width: 65px;
+            height: 65px;
+            background: #222;
+            border: 2px solid #444;
+            border-radius: 50%;
+            color: #fff;
+            font-size: 1.5rem;
+            font-weight: bold;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+        }
+        .ctrl-btn:active {
+            background: #333;
+            border-color: #00ffff;
+            color: #00ffff;
+        }
+        #thrust-btn {
+            background: #224433;
+            border-color: #00ff66;
+            border-radius: 12px;
+            font-size: 1rem;
+        }
+        #thrust-btn:active {
+            background: #00ff66;
+            color: #000;
+        }
+        #fire-btn {
+            width: 80px;
+            height: 80px;
+            background: #441111;
+            border: 3px solid #ff3333;
+            color: #ff3333;
+            font-size: 1.1rem;
+            text-transform: uppercase;
+        }
+        #fire-btn:active {
+            background: #ff3333;
+            color: #fff;
+            box-shadow: 0 0 15px rgba(255, 51, 51, 0.6);
+        }
+        /* Menu Screens */
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.92);
+            color: #fff;
+            z-index: 10;
+            text-align: center;
+            padding: 20px;
+        }
+        .hidden {
+            display: none !important;
+        }
+        h1 {
+            font-size: 2.5rem;
+            color: #fff;
+            text-shadow: 0 0 8px rgba(255,255,255,0.5);
+            margin-bottom: 20px;
+            letter-spacing: 4px;
+        }
+        p {
+            color: #888;
+            font-size: 0.9rem;
+            line-height: 1.6;
+            margin-bottom: 40px;
+            max-width: 300px;
+        }
+        .start-btn {
+            padding: 14px 35px;
+            font-size: 1.2rem;
+            font-family: inherit;
+            background: transparent;
+            color: #fff;
+            border: 2px solid #fff;
+            font-weight: bold;
+            cursor: pointer;
+            letter-spacing: 2px;
+            transition: all 0.2s;
+        }
+        .start-btn:active {
+            background: #fff;
+            color: #000;
+        }
+        #score-hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            color: #fff;
+            font-size: 1.2rem;
+            letter-spacing: 1px;
+            z-index: 5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="score-hud">SCORE: <span id="score-val">0000</span></div>
+
+        <div id="home-screen" class="screen">
+            <h1>ASTEROIDS</h1>
+            <p>Clear the sector. Watch for screen wrapping.<br><br>Use Left/Right arrows to rotate, THRUST to accelerate, and FIRE to shoot.</p>
+            <button class="start-btn" id="start-btn">START MISSION</button>
+        </div>
+
+        <div id="end-screen" class="screen hidden">
+            <h1 id="end-title">GAME OVER</h1>
+            <p id="end-body">Final Score: 0</p>
+            <button class="start-btn" id="restart-btn">TRY AGAIN</button>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="controls">
+            <div class="control-group">
+                <div class="ctrl-btn" id="left-btn">◀</div>
+                <div class="ctrl-btn" id="right-btn">▶</div>
+                <div class="ctrl-btn" id="thrust-btn">THRUST</div>
+            </div>
+            <button class="ctrl-btn" id="fire-btn">FIRE</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Layout Virtual Scaling parameters System
+        const baseWidth = 600;
+        const baseHeight = 800;
+
+        // UI Hooks
+        const homeScreen = document.getElementById('home-screen');
+        const endScreen = document.getElementById('end-screen');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const scoreVal = document.getElementById('score-val');
+        const endTitle = document.getElementById('end-title');
+        const endBody = document.getElementById('end-body');
+
+        // Game state variables
+        let gameActive = false;
+        let score = 0;
+        let animationId;
+        let keys = { left: false, right: false, thrust: false, fire: false };
+        let fireCooldown = 0;
+
+        // Game Entities
+        let ship;
+        let lasers = [];
+        let asteroids = [];
+        let level = 1;
+
+        function resizeGame() {
+            const container = document.getElementById('game-container');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight - 140; // Allocates bottom space layout cleanly
+        }
+        window.addEventListener('resize', resizeGame);
+        resizeGame();
+
+        function getScale() {
+            return { x: canvas.width / baseWidth, y: canvas.height / baseHeight };
+        }
+
+        // --- CONTROLS INITIALIZATION ---
+        function wireButton(elementId, actionKey) {
+            const btn = document.getElementById(elementId);
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[actionKey] = true; });
+            btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[actionKey] = false; });
+            btn.addEventListener('mousedown', () => keys[actionKey] = true);
+            btn.addEventListener('mouseup', () => keys[actionKey] = false);
+            btn.addEventListener('mouseleave', () => keys[actionKey] = false);
+        }
+        wireButton('left-btn', 'left');
+        wireButton('right-btn', 'right');
+        wireButton('thrust-btn', 'thrust');
+        wireButton('fire-btn', 'fire');
+
+        // Backup desktop keyboard support mapping
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = true;
+            if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+            if (e.key === 'ArrowUp' || e.key === 'w') keys.thrust = true;
+            if (e.key === ' ' || e.key === 'f') keys.fire = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = false;
+            if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+            if (e.key === 'ArrowUp' || e.key === 'w') keys.thrust = false;
+            if (e.key === ' ' || e.key === 'f') keys.fire = false;
+        });
+
+        // --- CLASS BUILDERS & PHYSICS CREATION ---
+        function createShip() {
+            return {
+                x: baseWidth / 2,
+                y: baseHeight / 2,
+                r: 12, // Radius sizing
+                angle: -Math.PI / 2, // point up initially
+                rotation: 0.07,
+                thrust: 0.12,
+                friction: 0.985,
+                velocity: { x: 0, y: 0 }
+            };
+        }
+
+        function spawnAsteroid(x, y, size) {
+            let speed = (4 - size) * 0.8 + Math.random() * 0.5; // smaller = faster vectoring
+            let angle = Math.random() * Math.PI * 2;
+            
+            // Generate irregular jagged rocky edge vertices profiles
+            let verticesCount = Math.floor(Math.random() * 5) + 8;
+            let offsets = [];
+            for (let i = 0; i < verticesCount; i++) {
+                offsets.push(Math.random() * 0.4 + 0.8); // vertex variance multipliers
+            }
+
+            asteroids.push({
+                x: x,
+                y: y,
+                size: size, // 3 = Large, 2 = Medium, 1 = Small
+                r: size * 16,
+                v: { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
+                vertices: verticesCount,
+                offsets: offsets
+            });
+        }
+
+        function populateAsteroidField() {
+            let count = 3 + level; 
+            for (let i = 0; i < count; i++) {
+                let x, y, dist;
+                // Don't spawn rocks directly right on top of initial player spawn points
+                do {
+                    x = Math.random() * baseWidth;
+                    y = Math.random() * baseHeight;
+                    dist = Math.hypot(baseWidth / 2 - x, baseHeight / 2 - y);
+                } while (dist < 120);
+                
+                spawnAsteroid(x, y, 3);
+            }
+        }
+
+        function initGame() {
+            score = 0;
+            level = 1;
+            scoreVal.innerText = "0000";
+            lasers = [];
+            asteroids = [];
+            ship = createShip();
+            populateAsteroidField();
+        }
+
+        // --- CORE COMPUTATIONAL ENGINE TRACKS ---
+        function screenWrap(obj) {
+            if (obj.x < -obj.r) obj.x = baseWidth + obj.r;
+            if (obj.x > baseWidth + obj.r) obj.x = -obj.r;
+            if (obj.y < -obj.r) obj.y = baseHeight + obj.r;
+            if (obj.y > baseHeight + obj.r) obj.y = -obj.r;
+        }
+
+        function updateGame() {
+            // Ship rotational modifications
+            if (keys.left) ship.angle -= ship.rotation;
+            if (keys.right) ship.angle += ship.rotation;
+
+            // Physics processing vectors calculations
+            if (keys.thrust) {
+                ship.velocity.x += Math.cos(ship.angle) * ship.thrust;
+                ship.velocity.y += Math.sin(ship.angle) * ship.thrust;
+            } else {
+                ship.velocity.x *= ship.friction;
+                ship.velocity.y *= ship.friction;
+            }
+
+            ship.x += ship.velocity.x;
+            ship.y += ship.velocity.y;
+            screenWrap(ship);
+
+            // Laser projectile timing mechanics pacing updates
+            if (fireCooldown > 0) fireCooldown--;
+            if (keys.fire && fireCooldown === 0) {
+                lasers.push({
+                    x: ship.x + Math.cos(ship.angle) * ship.r,
+                    y: ship.y + Math.sin(ship.angle) * ship.r,
+                    v: { x: Math.cos(ship.angle) * 8, y: Math.sin(ship.angle) * 8 },
+                    r: 2,
+                    life: 45 // Frames existence countdown limit parameter
+                });
+                fireCooldown = 14; 
+            }
+
+            // Advancing laser vectors data elements positions mappings
+            for (let i = lasers.length - 1; i >= 0; i--) {
+                let l = lasers[i];
+                l.x += l.v.x;
+                l.y += l.v.y;
+                l.life--;
+                screenWrap(l);
+
+                if (l.life <= 0) {
+                    lasers.splice(i, 1);
+                }
+            }
+
+            // Moving asteroid items tracking mechanics updates loops
+            for (let a of asteroids) {
+                a.x += a.v.x;
+                a.y += a.v.y;
+                screenWrap(a);
+            }
+
+            // Hit detection cycles looping validations matrix evaluations
+            asteroidLoop: for (let i = asteroids.length - 1; i >= 0; i--) {
+                let a = asteroids[i];
+
+                // Hit detection checklist check matching logic against user ship body frame configurations
+                let shipDist = Math.hypot(ship.x - a.x, ship.y - a.y);
+                if (shipDist < ship.r + a.r) {
+                    endGame();
+                    return;
+                }
+
+                // Laser hitting targeted rock bodies detection loop calculations rulesets mapping setups
+                for (let j = lasers.length - 1; j >= 0; j--) {
+                    let l = lasers[j];
+                    let laserDist = Math.hypot(l.x - a.x, l.y - a.y);
+
+                    if (laserDist < l.r + a.r) {
+                        // Impact splits tracking breaking logic executions
+                        if (a.size > 1) {
+                            spawnAsteroid(a.x, a.y, a.size - 1);
+                            spawnAsteroid(a.x, a.y, a.size - 1);
+                        }
+                        
+                        score += (4 - a.size) * 10;
+                        scoreVal.innerText = String(score).padStart(4, '0');
+                        
+                        asteroids.splice(i, 1);
+                        lasers.splice(j, 1);
+                        break asteroidLoop;
+                    }
+                }
+            }
+
+            // Next Level Progression Trigger Logic Checklist verification setup
+            if (asteroids.length === 0) {
+                level++;
+                populateAsteroidField();
+            }
+        }
+
+        // --- ARTWORK GENERATION RENDER GRAPHIC ENGINE ---
+        function renderScene() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const scale = getScale();
+            ctx.save();
+            ctx.scale(scale.x, scale.y);
+
+            // Render Asteroid targets fields vectors outlines
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            for (let a of asteroids) {
+                ctx.beginPath();
+                for (let i = 0; i < a.vertices; i++) {
+                    let angle = (i / a.vertices) * Math.PI * 2;
+                    let currR = a.r * a.offsets[i];
+                    let xPos = a.x + Math.cos(angle) * currR;
+                    let yPos = a.y + Math.sin(angle) * currR;
+                    
+                    if (i === 0) ctx.moveTo(xPos, yPos);
+                    else ctx.lineTo(xPos, yPos);
+                }
+                ctx.closePath();
+                ctx.stroke();
+            }
+
+            // Render Laser particle dots
+            ctx.fillStyle = '#00ffff';
+            for (let l of lasers) {
+                ctx.beginPath();
+                ctx.arc(l.x, l.y, l.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Render User Starfighter Vector Unit Ship
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.save();
+            ctx.translate(ship.x, ship.y);
+            ctx.rotate(ship.angle);
+            ctx.beginPath();
+            // Classic triangular frame geometric coordinates alignment configurations
+            ctx.moveTo(ship.r, 0);
+            ctx.lineTo(-ship.r, -ship.r * 0.7);
+            ctx.lineTo(-ship.r * 0.5, 0);
+            ctx.lineTo(-ship.r, ship.r * 0.7);
+            ctx.closePath();
+            ctx.stroke();
+
+            // Render Thrust fire plume trail graphics dynamics
+            if (keys.thrust && Math.random() < 0.6) {
+                ctx.beginPath();
+                ctx.strokeStyle = '#ffaa00';
+                ctx.moveTo(-ship.r * 0.6, 0);
+                ctx.lineTo(-ship.r * 1.4, -ship.r * 0.3);
+                ctx.lineTo(-ship.r * 1.8, 0);
+                ctx.lineTo(-ship.r * 1.4, ship.r * 0.3);
+                ctx.closePath();
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            ctx.restore();
+        }
+
+        function masterLoop() {
+            if (!gameActive) return;
+            updateGame();
+            renderScene();
+            animationId = requestAnimationFrame(masterLoop);
+        }
+
+        // --- CONTEXT SCREEN SCENE VIEWS HANDLERS ---
+        function startGame() {
+            homeScreen.classList.add('hidden');
+            endScreen.classList.add('hidden');
+            initGame();
+            gameActive = true;
+            masterLoop();
+        }
+
+        function endGame() {
+            gameActive = false;
+            cancelAnimationFrame(animationId);
+            endBody.innerText = "FINAL SCORE: " + score;
+            endScreen.classList.remove('hidden');
+        }
+
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+    </script>
+</body>
+</html>
